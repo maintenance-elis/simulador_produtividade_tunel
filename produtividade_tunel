@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simulador da linha de produção</title>
+<style>
+:root{--bg:#f3f5f7;--card:#fff;--ink:#0f2a43;--mut:#5b6b7a;--line:#d3dae1;--blue:#155d85;--org:#e87532;--idle:#e4e9ee;--run:#3f9a6b;--wait:#d6372f;--rail:#155d85;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1822;--card:#162534;--ink:#e6eef5;--mut:#93a5b5;--line:#2a3d4f;--idle:#243646;--blue:#4aa3d1;--org:#f08a4b;--run:#47ae7b;--wait:#ef5a50;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1822;--card:#162534;--ink:#e6eef5;--mut:#93a5b5;--line:#2a3d4f;--idle:#243646;--blue:#4aa3d1;--org:#f08a4b;--run:#47ae7b;--wait:#ef5a50;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+header{padding:14px 18px 0}
+h1{margin:0;font-size:20px}
+h2{margin:0 0 10px;font-size:15px}
+.wrap{display:grid;grid-template-columns:270px 1fr;gap:14px;padding:14px 18px 22px;max-width:1200px;margin:0 auto}
+@media(max-width:820px){.wrap{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}
+label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:7px 0;color:var(--mut)}
+input[type=number],select{width:92px;padding:5px 7px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink);font:inherit}
+.btns{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+button{padding:8px 14px;border:1px solid var(--blue);background:var(--blue);color:#fff;border-radius:6px;font:inherit;cursor:pointer}
+button.sec{background:transparent;color:var(--blue)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--org);outline-offset:2px}
+#alarm{border-radius:8px;padding:10px 14px;margin-top:12px;border:1px solid var(--line);background:var(--card)}
+#alarm.on{background:var(--wait);border-color:var(--wait);color:#fff;animation:pulse 1s infinite}
+#alarm ul{margin:4px 0 0;padding-left:18px}
+@keyframes pulse{50%{opacity:.78}}
+@media(prefers-reduced-motion:reduce){#alarm.on{animation:none}}
+svg{width:100%;height:auto;display:block}
+table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
+th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+.kpis{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px}
+.kpis div{color:var(--mut);font-size:13px}.kpis b{display:block;color:var(--ink);font-size:18px}
+.lg{display:flex;gap:14px;font-size:12px;color:var(--mut);margin-top:6px;flex-wrap:wrap}
+.lg i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<header><h1>Linha de produção: túnel, prensa, elevador e secadores</h1></header>
+<div class="wrap">
+<div class="card">
+  <h2>Parâmetros</h2>
+  <label>Túnel (s)<input type="number" id="tT" min="1" value="150"></label>
+  <label>Prensa (s)<input type="number" id="tP" min="1" value="90"></label>
+  <label>Elevador (s)<input type="number" id="tE" min="1" value="60"></label>
+  <label>Secador (s)<input type="number" id="tD" min="1" value="1500"></label>
+  <label>Nº de secadores<input type="number" id="n" min="1" max="16" value="6"></label>
+  <label>Velocidade
+    <select id="speed"><option value="10">10×</option><option value="50">50×</option><option value="100" selected>100×</option><option value="300">300×</option><option value="1000">1000×</option></select>
+  </label>
+  <label>Som do alarme<input type="checkbox" id="snd" checked></label>
+  <div class="btns">
+    <button id="go">Iniciar</button>
+    <button id="rs" class="sec">Reiniciar</button>
+  </div>
+  <div class="kpis">
+    <div>Tempo simulado<b id="k1">0:00:00</b></div>
+    <div>Peças prontas<b id="k2">0</b></div>
+    <div>Peças/h real<b id="k3">0</b></div>
+    <div>Capacidade teórica/h<b id="k4">0</b></div>
+    <div>Sem secagem<b id="k5">0</b></div>
+  </div>
+</div>
+<div>
+  <div class="card">
+    <svg id="sv" viewBox="0 0 900 510" role="img" aria-label="Esquema animado da linha de produção"></svg>
+    <div class="lg"><span><i style="background:var(--idle)"></i>Livre</span><span><i style="background:var(--run)"></i>Processando</span><span><i style="background:var(--wait)"></i>Pronto, bloqueado esperando o próximo</span></div>
+    <table id="tb"></table>
+  </div>
+  <div id="alarm"></div>
+</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const P={tT:150,tP:90,tE:60,tD:1500,n:6,speed:100};
+let S,running=false,last=0,acc=0,actx=null,lastBeep=0,lastKey='';
+const M=()=>({st:'idle',t:0,dur:1,busy:0,wait:0});
+const go=(m,d)=>{m.st='run';m.t=0;m.dur=d};
+function init(){
+  S={time:0,out:0,byp:0,lastByp:-1e9,tun:M(),pre:M(),ele:M(),dry:Array.from({length:P.n},M),ex:40,tgt:0};
+  go(S.tun,P.tT);
+}
+function tick(m,dt){
+  if(m.st==='run'){m.t+=dt;m.busy+=dt;if(m.t>=m.dur){m.t=m.dur;m.st='wait'}}
+  else if(m.st==='wait')m.wait+=dt;
+}
+function step(dt){
+  S.time+=dt;
+  [S.tun,S.pre,S.ele,...S.dry].forEach(m=>tick(m,dt));
+  S.dry.forEach(d=>{if(d.st==='wait'){d.st='idle';S.out++}});
+  if(S.ele.st==='run'&&S.ele.dest<0){const i=S.dry.findIndex(x=>x.st==='idle');if(i>=0){S.ele.x0=elPos();S.ele.p0=S.ele.t/S.ele.dur;S.ele.dest=i}}
+  if(S.ele.st==='wait'){const e=S.ele;if(e.dest>=0){go(S.dry[e.dest],P.tD)}else{S.out++;S.byp++;S.lastByp=S.time}S.ex=destX(e.dest);e.st='idle'}
+  if(S.pre.st==='wait'&&S.ele.st==='idle'){go(S.ele,P.tE);S.ele.x0=S.ex;S.ele.p0=0;S.ele.dest=S.dry.findIndex(x=>x.st==='idle');S.pre.st='idle'}
+  if(S.tun.st==='wait'&&S.pre.st==='idle'){go(S.pre,P.tP);go(S.tun,P.tT)}
+}
+function needed(){return Math.ceil(P.tD/Math.max(P.tT,P.tP,P.tE))}
+function alarms(){
+  const a=[];
+  if(P.tP>P.tT)a.push('A prensa ('+P.tP+' s) é mais lenta que o túnel ('+P.tT+' s): o túnel vai ficar bloqueado esperando a prensa.');
+  if(P.tE>P.tP)a.push('O elevador ('+P.tE+' s) é mais lento que a prensa ('+P.tP+' s): a prensa vai ficar bloqueada esperando o elevador.');
+  if(P.n<needed())a.push('Secadores insuficientes: com estes tempos são necessários pelo menos '+needed()+' (ciclo do secador ÷ maior ciclo entre túnel, prensa e elevador). Há '+P.n+'. Parte da carga será descarregada direto no carrinho, sem secagem.');
+  const nm=[[S.tun,'Túnel pronto, mas a prensa está ocupada'],[S.pre,'Prensa pronta, mas o elevador está ocupado'],[S.ele,'Elevador pronto, mas não há secador livre']];
+  const live=nm.filter(([m])=>m.st==='wait').map(x=>'Bloqueio agora: '+x[1]+'.');
+  if(S.time-S.lastByp<2*Math.max(P.tT,P.tP,P.tE)+1)live.push('Todos os secadores ocupados: carga descarregada direto no carrinho, sem secagem.');
+  return {cfg:a,live};
+}
+function beep(){
+  if(!$('snd').checked||!actx)return;
+  [0,.25].forEach(o=>{const os=actx.createOscillator(),g=actx.createGain();os.type='square';os.frequency.value=o?660:880;
+  g.gain.setValueAtTime(.08,actx.currentTime+o);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+o+.2);
+  os.connect(g);g.connect(actx.destination);os.start(actx.currentTime+o);os.stop(actx.currentTime+o+.22)});
+}
+const fmt=s=>{s=Math.floor(s);return Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+const col=m=>m.st==='run'?'var(--run)':m.st==='wait'?'var(--wait)':'var(--idle)';
+const rem=m=>m.st==='run'?Math.ceil(m.dur-m.t)+' s':m.st==='wait'?'pronto':'livre';
+function box(x,y,w,h,m,lab,vert){
+  const f=m.st==='wait'?1:m.st==='run'?m.t/m.dur:0;
+  const fh=h*f;
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="var(--idle)" stroke="var(--ink)" stroke-width="1.5"/>
+  <rect x="${x}" y="${y+h-fh}" width="${w}" height="${fh}" rx="3" fill="${col(m)}" opacity=".9"/>
+  <text x="${x+w/2}" y="${y+h/2-2}" text-anchor="middle" font-size="12" font-weight="600" fill="var(--ink)">${lab}</text>
+  <text x="${x+w/2}" y="${y+h/2+13}" text-anchor="middle" font-size="11" fill="var(--ink)">${rem(m)}</text>`;
+}
+const destX=d=>{if(d<0)return 810;const n=S.dry.length,w=Math.min(76,(680-10*(n-1))/n);return 200+d*(w+10)+w/2-25};
+function elPos(){const e=S.ele;if(e.st==='idle')return S.ex;const f=e.st==='wait'?1:e.t/e.dur,p=e.p0||0,x0=e.x0===undefined?40:e.x0,r=p>=1?1:Math.max(0,(f-p)/(1-p));return x0+(destX(e.dest)-x0)*r}
+function draw(){
+  const n=S.dry.length,gap=10,w=Math.min(76,(680-gap*(n-1))/n),dx=i=>200+i*(w+gap);
+  let first=S.dry.findIndex(d=>d.st==='idle');
+  const ee=S.ele;
+  if(ee.st==='idle')S.ex+=(40-S.ex)*.12;else S.ex=elPos();
+  let h=`<text x="${200}" y="18" font-size="12" fill="var(--mut)">Secadores</text>`;
+  S.dry.forEach((d,i)=>{h+=box(dx(i),28,w,84,d,'S'+(i+1))});
+  h+=`<line x1="20" y1="132" x2="880" y2="132" stroke="var(--rail)" stroke-width="7"/><line x1="20" y1="152" x2="880" y2="152" stroke="var(--rail)" stroke-width="7"/>`;
+  const e=S.ele,ef=e.st==='wait'?1:e.st==='run'?e.t/e.dur:0;
+  h+=`<rect x="${S.ex}" y="118" width="50" height="48" rx="3" fill="${col(e)}" stroke="var(--ink)" stroke-width="1.5" opacity=".95"/>
+  <text x="${S.ex+25}" y="139" text-anchor="middle" font-size="10" font-weight="600" fill="var(--ink)">Elevador</text>
+  <text x="${S.ex+25}" y="153" text-anchor="middle" font-size="10" fill="var(--ink)">${rem(e)}</text>
+  <rect x="${S.ex}" y="162" width="${50*ef}" height="4" fill="var(--org)"/>`;
+  h+=box(40,176,70,72,S.pre,'Prensa');
+  h+=box(40,260,70,235,S.tun,'Túnel');
+  h+=`<text x="130" y="350" font-size="12" fill="var(--mut)">Entrada contínua de produto</text>
+  <text x="130" y="368" font-size="12" fill="var(--mut)">Sequência: túnel → prensa → elevador → secador → carrinho</text>
+  <rect x="806" y="114" width="58" height="56" rx="3" fill="none" stroke="var(--org)" stroke-width="2" stroke-dasharray="4 3"/>
+  <line x1="835" y1="172" x2="835" y2="338" stroke="var(--org)" stroke-width="2" stroke-dasharray="5 4"/>
+  <text x="827" y="250" text-anchor="end" font-size="12" fill="var(--org)">Descarga direta</text>
+  <rect x="640" y="340" width="240" height="74" rx="6" fill="var(--idle)" stroke="var(--line)"/>
+  <text x="760" y="360" text-anchor="middle" font-size="12" fill="var(--mut)">Carrinho (peças descarregadas)</text>
+  <text x="760" y="388" text-anchor="middle" font-size="24" font-weight="700" fill="var(--ink)">${S.out}</text>
+  <text x="760" y="406" text-anchor="middle" font-size="12" fill="var(--org)">sem secagem: ${S.byp}</text>`;
+  $('sv').innerHTML=h;
+}
+function ui(){
+  const {cfg,live}=alarms(),all=[...cfg,...live],key=all.join('|');
+  const el=$('alarm');
+  if(all.length){el.className='on';el.innerHTML='<b>Alarme: os tempos configurados não são adequados para o fluxo.</b><ul>'+all.map(x=>'<li>'+x+'</li>').join('')+'</ul>'}
+  else{el.className='';el.innerHTML='<b>Linha equilibrada.</b> Com estes tempos nenhuma máquina deve ficar bloqueada.'}
+  const now=performance.now();
+  if(running&&all.length&&(key!==lastKey||now-lastBeep>4000)){beep();lastBeep=now}
+  lastKey=key;
+  $('k1').textContent=fmt(S.time);$('k2').textContent=S.out;
+  $('k3').textContent=S.time>0?(S.out/S.time*3600).toFixed(1):'0';
+  $('k4').textContent=(3600/Math.max(P.tT,P.tP,P.tE,P.tD/P.n)).toFixed(1);$('k5').textContent=S.byp;
+  const t=Math.max(S.time,1),pc=v=>(v/t*100).toFixed(0)+'%';
+  const dB=S.dry.reduce((s,d)=>s+d.busy,0)/S.dry.length,dW=S.dry.reduce((s,d)=>s+d.wait,0)/S.dry.length;
+  $('tb').innerHTML='<tr><th>Equipamento</th><th>Em uso</th><th>Bloqueado</th></tr>'+
+  [['Túnel',S.tun],['Prensa',S.pre],['Elevador',S.ele]].map(([n,m])=>`<tr><td>${n}</td><td>${pc(m.busy)}</td><td>${pc(m.wait)}</td></tr>`).join('')+
+  `<tr><td>Secadores (média)</td><td>${pc(dB)}</td><td>${pc(dW)}</td></tr>`;
+}
+function frame(now){
+  if(running){
+    acc+=Math.min((now-last)/1000,.1)*P.speed;let k=0;
+    while(acc>=1&&k++<3000){step(1);acc-=1}
+  }
+  last=now;draw();ui();requestAnimationFrame(frame);
+}
+['tT','tP','tE','tD','n'].forEach(id=>$(id).addEventListener('input',e=>{
+  const v=Math.max(1,Math.min(id==='n'?16:99999,Math.round(+e.target.value)||1));P[id]=v;
+  if(id==='n')init();
+}));
+$('speed').addEventListener('change',e=>P.speed=+e.target.value);
+$('go').onclick=()=>{
+  if(!actx){try{actx=new(window.AudioContext||window.webkitAudioContext)()}catch(e){}}
+  if(actx&&actx.state==='suspended')actx.resume();
+  running=!running;$('go').textContent=running?'Pausar':'Continuar';
+};
+$('rs').onclick=()=>{init();acc=0;running=false;$('go').textContent='Iniciar'};
+init();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
